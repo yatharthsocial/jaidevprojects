@@ -76,7 +76,7 @@ export const FLOOR_PLANS_FILENAME = "K-Indrali-Business-Square-Floor-Plans.pdf";
 export const FLOOR_PLANS_SIZE = "4 MB";
 
 // Only shown as a date once `confirmed` is true.
-export const COMPLETION = { date: "December 2027", confirmed: false };
+export const COMPLETION = { date: "October 2027", confirmed: true };
 
 // Statutory details. Rows with an empty value are not shown.
 export const APPROVALS: { label: string; value: string }[] = [
