@@ -127,6 +127,49 @@
   box-shadow: 0 0 0 3px rgb(192 57 43 / 0.15);
 }
 
+/* Phone: country code and number inside one box that looks like the inputs. */
+.lead-popup-phone {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border: 1px solid #d9d8d2;
+  border-radius: 12px;
+  background: #fafaf8;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+
+.lead-popup-phone:focus-within {
+  border-color: #1a1a18;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(26 26 24 / 0.1);
+}
+
+.lead-popup-phone[data-invalid="true"] {
+  border-color: #c0392b;
+}
+
+.lead-popup-phone[data-invalid="true"]:focus-within {
+  box-shadow: 0 0 0 3px rgb(192 57 43 / 0.15);
+}
+
+.lead-popup-code {
+  align-self: stretch;
+  margin-right: 12px;
+  padding: 0 12px 0 14px;
+  border-right: 1px solid #d9d8d2;
+  color: #1a1a18;
+  font-size: 16px;
+}
+
+.lead-popup-field .lead-popup-phone input,
+.lead-popup-field .lead-popup-phone input:focus {
+  min-height: 46px;
+  padding-left: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .lead-popup-error,
 .lead-popup-form-error {
   margin: 6px 0 0;

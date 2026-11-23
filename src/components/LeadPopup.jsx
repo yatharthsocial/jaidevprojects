@@ -2,6 +2,17 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "./LeadPopup.css";
+import CountryCodeSelect from "@/components/CountryCodeSelect";
+import {
+  DEFAULT_COUNTRY,
+  NAME_MAX,
+  cleanName,
+  cleanPhone,
+  emailError,
+  formatPhone,
+  nameError,
+  phoneError,
+} from "@/lib/enquiry-validation";
 import { SITE, whatsappLink } from "@/lib/site";
 
 // ---------------------------------------------------------------------------
@@ -16,8 +27,6 @@ const CLOSE_AFTER_SUCCESS_MS = 3500;
 const STORAGE_KEY = "leadPopupDismissedAt";
 const ANIM_MS = 250;
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_RE = /^\+?[0-9\s-]{10,16}$/;
 
 // localStorage can be unavailable (private mode, blocked storage), so every
 // access is guarded and the popup still works without it.
@@ -38,14 +47,15 @@ function rememberDismissal() {
   }
 }
 
-function validate({ name, email, phone }) {
+// Same strict rules as the contact form (src/lib/enquiry-validation.ts).
+function validate({ name, email, phone }, country) {
   const errors = {};
-  if (name.trim().length < 2) errors.name = "Please enter your name.";
-  if (!EMAIL_RE.test(email.trim())) errors.email = "Please enter a valid email address.";
-  const digits = phone.replace(/\D/g, "");
-  if (!PHONE_RE.test(phone.trim()) || digits.length < 10 || digits.length > 13) {
-    errors.phone = "Please enter a valid phone number.";
-  }
+  const n = nameError(name);
+  const e = emailError(email);
+  const p = phoneError(phone, country);
+  if (n) errors.name = n;
+  if (e) errors.email = e;
+  if (p) errors.phone = p;
   return errors;
 }
 
@@ -54,6 +64,7 @@ export default function LeadPopup() {
   const [visible, setVisible] = useState(false); // animated in
   const [values, setValues] = useState({ name: "", email: "", phone: "" });
   const [errors, setErrors] = useState({});
+  const [country, setCountry] = useState(DEFAULT_COUNTRY);
   const [status, setStatus] = useState("idle"); // idle | sending | success | error
 
   const dialogRef = useRef(null);
@@ -129,13 +140,15 @@ export default function LeadPopup() {
 
   const onChange = (e) => {
     const { name, value } = e.target;
-    setValues((v) => ({ ...v, [name]: value }));
+    // Names keep letters and spaces only; phones keep digits only.
+    const clean = name === "name" ? cleanName(value) : name === "phone" ? cleanPhone(value, country) : value;
+    setValues((v) => ({ ...v, [name]: clean }));
     if (errors[name]) setErrors((err) => ({ ...err, [name]: undefined }));
   };
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    const found = validate(values);
+    const found = validate(values, country);
     setErrors(found);
     const firstInvalid = Object.keys(found)[0];
     if (firstInvalid) {
@@ -151,7 +164,7 @@ export default function LeadPopup() {
         body: JSON.stringify({
           name: values.name.trim(),
           email: values.email.trim(),
-          phone: values.phone.trim(),
+          phone: formatPhone(values.phone, country),
           interest: "Consultation",
           source: "Lead popup",
         }),
@@ -221,6 +234,8 @@ export default function LeadPopup() {
                   name: "name",
                   type: "text",
                   autoComplete: "name",
+                  autoCapitalize: "words",
+                  maxLength: NAME_MAX,
                   value: values.name,
                   onChange,
                 }}
@@ -245,17 +260,28 @@ export default function LeadPopup() {
                 inputProps={{
                   name: "phone",
                   type: "tel",
-                  inputMode: "tel",
-                  autoComplete: "tel",
+                  inputMode: "numeric",
+                  autoComplete: "tel-national",
+                  maxLength: country.len[1],
                   value: values.phone,
                   onChange,
                 }}
+                prefix={
+                  <CountryCodeSelect
+                    value={country}
+                    onChange={(c) => {
+                      setCountry(c);
+                      setValues((v) => ({ ...v, phone: cleanPhone(v.phone, c) }));
+                    }}
+                    className="lead-popup-code"
+                  />
+                }
               />
 
               {status === "error" && (
                 <p className="lead-popup-form-error" role="alert">
                   Sorry, that did not go through. Please{" "}
-                  <a href={whatsappLink(`Hello, I'm ${values.name}. Please call me on ${values.phone} about ${SITE.name}.`)} target="_blank" rel="noopener noreferrer">
+                  <a href={whatsappLink(`Hello, I'm ${values.name}. Please call me on ${formatPhone(values.phone, country)} about ${SITE.name}.`)} target="_blank" rel="noopener noreferrer">
                     message us on WhatsApp
                   </a>{" "}
                   or call {SITE.phones[0]}.
@@ -273,19 +299,29 @@ export default function LeadPopup() {
   );
 }
 
-function Field({ id, label, error, inputProps }) {
+function Field({ id, label, error, inputProps, prefix }) {
   const errorId = `${id}-error`;
+  const input = (
+    <input
+      id={id}
+      required
+      aria-required="true"
+      aria-invalid={error ? "true" : "false"}
+      aria-describedby={error ? errorId : undefined}
+      {...inputProps}
+    />
+  );
   return (
     <div className="lead-popup-field">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        required
-        aria-required="true"
-        aria-invalid={error ? "true" : "false"}
-        aria-describedby={error ? errorId : undefined}
-        {...inputProps}
-      />
+      {prefix ? (
+        <div className="lead-popup-phone" data-invalid={error ? "true" : "false"}>
+          {prefix}
+          {input}
+        </div>
+      ) : (
+        input
+      )}
       {error && (
         <p id={errorId} className="lead-popup-error">
           {error}

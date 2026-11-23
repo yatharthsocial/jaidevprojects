@@ -6,8 +6,7 @@
 // notifications go to the sales inbox. Until it is set, this returns 503 and
 // the forms offer WhatsApp instead, so no enquiry is silently lost.
 
-const PHONE_RE = /^\+?[0-9\s-]{10,16}$/;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+import { emailError, isValidFullPhone, nameError } from "@/lib/enquiry-validation";
 
 const clean = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -31,14 +30,9 @@ export async function POST(request: Request) {
     source: clean(body.source, 60),
   };
 
-  const phoneDigits = enquiry.phone.replace(/\D/g, "");
-  if (
-    enquiry.name.length < 2 ||
-    !PHONE_RE.test(enquiry.phone) ||
-    phoneDigits.length < 10 ||
-    phoneDigits.length > 13 ||
-    (enquiry.email && !EMAIL_RE.test(enquiry.email))
-  ) {
+  // The same strict rules as the forms: letters-only name, a mobile number
+  // that fits its country code, and a valid email when one is given.
+  if (nameError(enquiry.name) || !isValidFullPhone(enquiry.phone) || (enquiry.email && emailError(enquiry.email))) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
 

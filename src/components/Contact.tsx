@@ -2,8 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import BrochureDownload from "@/components/BrochureDownload";
+import CountryCodeSelect from "@/components/CountryCodeSelect";
 import Reveal from "@/components/Reveal";
 import { PhoneIcon, PinIcon, WhatsAppIcon } from "@/components/icons";
+import {
+  DEFAULT_COUNTRY,
+  NAME_MAX,
+  cleanName,
+  cleanPhone,
+  formatPhone,
+  nameError,
+  phoneError,
+} from "@/lib/enquiry-validation";
 import { DIRECTIONS_URL, ENQUIRE_EVENT, SITE, digits, whatsappLink } from "@/lib/site";
 
 const PAGE = "#ebeae5";
@@ -11,15 +21,22 @@ const RADIUS = 28;
 
 const INTERESTS = ["Site visit", "Retail showroom", "Office space", "Lodging suite", "Investment", "Brochure", "Floor plans"];
 
-type Status = "idle" | "sending" | "success" | "error";
+type Status = "idle" | "success";
 
 export default function Contact() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [country, setCountry] = useState(DEFAULT_COUNTRY);
+  // Errors show once a field has been left or the form submitted, then update
+  // live as the visitor corrects them.
+  const [shown, setShown] = useState<{ name?: boolean; phone?: boolean }>({});
   const [interest, setInterest] = useState(INTERESTS[0]);
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const errors = { name: nameError(name), phone: phoneError(phone, country) };
+  const fullPhone = formatPhone(phone, country);
 
   // Buttons elsewhere ("Get the brochure", "Request floor plans") preselect
   // the topic and bring the visitor here.
@@ -34,37 +51,50 @@ export default function Contact() {
     return () => window.removeEventListener(ENQUIRE_EVENT, onEnquire);
   }, []);
 
+  // The WhatsApp message the visitor sends, with their details filled in.
   const summary = [
-    `Hello, I'm interested in ${SITE.name}.`,
-    `Name: ${name}`,
-    `Phone: ${phone}`,
-    `Interested in: ${interest}`,
-    message && `Message: ${message}`,
+    `Hello, I'd like to enquire about ${SITE.name}.`,
+    "",
+    `*Name:* ${name.trim()}`,
+    `*Phone:* ${fullPhone}`,
+    `*Interested in:* ${interest}`,
+    message.trim() ? `*Message:* ${message.trim()}` : null,
   ]
-    .filter(Boolean)
+    .filter((line) => line !== null)
     .join("\n");
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setStatus("sending");
-    const company = (e.currentTarget as HTMLFormElement).elements.namedItem("company") as HTMLInputElement | null;
-    try {
-      const res = await fetch("/api/enquiry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, interest, message, source: "Contact form", company: company?.value }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      setStatus("success");
-    } catch {
-      setStatus("error");
+    setShown({ name: true, phone: true });
+    if (errors.name || errors.phone) {
+      (errors.name ? nameRef : phoneRef).current?.focus();
+      return;
     }
+    // Send the enquiry to the sales team's WhatsApp, details already typed
+    // in. Opened straight from the click so pop-up blockers allow it; if a
+    // new tab is refused, WhatsApp opens in this tab instead.
+    const url = whatsappLink(summary);
+    const tab = window.open(url, "_blank");
+    if (tab) tab.opener = null;
+    else window.location.href = url;
+    setStatus("success");
+
+    // Also file a copy through the enquiry API, so it reaches the inbox too
+    // once ENQUIRY_ENDPOINT is set. Fire and forget: WhatsApp is the channel.
+    const company = (e.currentTarget as HTMLFormElement).elements.namedItem("company") as HTMLInputElement | null;
+    fetch("/api/enquiry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({ name: name.trim(), phone: fullPhone, interest, message, source: "Contact form", company: company?.value }),
+    }).catch(() => {});
   };
 
   const reset = () => {
     setName("");
     setPhone("");
     setMessage("");
+    setShown({});
     setInterest(INTERESTS[0]);
     setStatus("idle");
   };
@@ -151,9 +181,18 @@ export default function Contact() {
                 </span>
                 <h3 className="mt-6 font-serif text-[clamp(2rem,3.4vw,3rem)] leading-tight">Thank you, {name.split(" ")[0]}.</h3>
                 <p className="mt-3 max-w-[44ch] text-[16px] leading-relaxed text-neutral-600">
-                  We have received your enquiry about <strong className="font-medium text-neutral-900">{interest.toLowerCase()}</strong>.
-                  Our team will call you on {phone} shortly.
+                  Your enquiry about <strong className="font-medium text-neutral-900">{interest.toLowerCase()}</strong> is
+                  ready in WhatsApp. Tap <strong className="font-medium text-neutral-900">Send</strong> there and our team
+                  will call you on <span className="whitespace-nowrap">{fullPhone}</span>.
                 </p>
+                <a
+                  href={whatsappLink(summary)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-7 inline-flex items-center gap-2.5 rounded-full bg-[#1f7a4d] px-5 py-3 text-[15px] font-medium text-white transition-colors hover:bg-[#25935c]"
+                >
+                  <WhatsAppIcon className="h-5 w-5" /> Open WhatsApp again
+                </a>
                 <button
                   type="button"
                   onClick={reset}
@@ -163,7 +202,7 @@ export default function Contact() {
                 </button>
               </div>
             ) : (
-              <form onSubmit={submit} className="flex h-full flex-col">
+              <form onSubmit={submit} noValidate className="flex h-full flex-col">
                 <p className="font-serif text-[clamp(1.75rem,2.6vw,2.25rem)] leading-tight">Send an enquiry</p>
                 <fieldset className="mt-8">
                   <legend className="text-[11px] font-medium tracking-[0.22em] text-neutral-600 uppercase">
@@ -189,31 +228,52 @@ export default function Contact() {
                 </fieldset>
 
                 <div className="mt-10 grid gap-x-8 sm:grid-cols-2">
-                  <Field label="Your name" id="name">
+                  <Field label="Your name" id="name" error={shown.name ? errors.name : ""}>
                     <input
                       ref={nameRef}
                       id="name"
                       required
-                      minLength={2}
                       autoComplete="name"
+                      autoCapitalize="words"
+                      maxLength={NAME_MAX}
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className={inputCls}
+                      onChange={(e) => setName(cleanName(e.target.value))}
+                      onBlur={() => name && setShown((s) => ({ ...s, name: true }))}
+                      aria-invalid={!!(shown.name && errors.name)}
+                      aria-describedby={shown.name && errors.name ? "name-error" : undefined}
+                      className={`${inputCls} ${shown.name && errors.name ? invalidCls : ""}`}
                     />
                   </Field>
-                  <Field label="Phone number" id="phone">
-                    <input
-                      id="phone"
-                      required
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      pattern="\+?[0-9 \-]{10,16}"
-                      title="Enter a 10-digit mobile number, with or without +91"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className={inputCls}
-                    />
+                  <Field label="Phone number" id="phone" error={shown.phone ? errors.phone : ""}>
+                    <div
+                      className={`flex items-end border-b pt-6 transition-colors focus-within:border-neutral-900 ${
+                        shown.phone && errors.phone ? "border-[#b03a2e] focus-within:border-[#b03a2e]" : "border-neutral-900/25"
+                      }`}
+                    >
+                      <CountryCodeSelect
+                        value={country}
+                        onChange={(c) => {
+                          setCountry(c);
+                          setPhone((p) => cleanPhone(p, c));
+                        }}
+                        className="mr-3 border-r border-neutral-900/15 pr-3 pb-2.5 text-[17px] text-neutral-900"
+                      />
+                      <input
+                        ref={phoneRef}
+                        id="phone"
+                        required
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        maxLength={country.len[1]}
+                        value={phone}
+                        onChange={(e) => setPhone(cleanPhone(e.target.value, country))}
+                        onBlur={() => phone && setShown((s) => ({ ...s, phone: true }))}
+                        aria-invalid={!!(shown.phone && errors.phone)}
+                        aria-describedby={shown.phone && errors.phone ? "phone-error" : undefined}
+                        className="w-full min-w-0 bg-transparent pb-2.5 text-[17px] text-neutral-900 tabular-nums outline-none"
+                      />
+                    </div>
                   </Field>
                   <Field label="Message (optional)" id="message" className="sm:col-span-2">
                     <textarea id="message" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} className={`${inputCls} resize-none`} />
@@ -223,27 +283,16 @@ export default function Contact() {
                 </div>
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-8">
-                  <div className="max-w-[40ch] text-[14px] leading-relaxed" aria-live="polite">
-                    {status === "error" ? (
-                      <p className="text-[#b03a2e]">
-                        Sorry, your enquiry could not be sent.{" "}
-                        <a href={whatsappLink(summary)} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
-                          Send it on WhatsApp instead
-                        </a>{" "}
-                        or call {SITE.phones[0]}.
-                      </p>
-                    ) : (
-                      <p className="text-neutral-600">Our team will call you back to fix a time.</p>
-                    )}
-                  </div>
+                  <p className="max-w-[40ch] text-[14px] leading-relaxed text-neutral-600">
+                    Opens WhatsApp with your details filled in.
+                  </p>
                   <button
                     type="submit"
-                    disabled={status === "sending"}
-                    className="group inline-flex items-center gap-3 rounded-full bg-neutral-900 py-2 pr-2 pl-6 text-[15px] font-medium text-white transition-colors hover:bg-neutral-700 disabled:cursor-progress disabled:opacity-60"
+                    className="group inline-flex items-center gap-3 rounded-full bg-neutral-900 py-2 pr-2 pl-6 text-[15px] font-medium text-white transition-colors hover:bg-neutral-700"
                   >
-                    {status === "sending" ? "Sending..." : "Send enquiry"}
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-neutral-900 transition-transform duration-500 group-hover:translate-x-0.5">
-                      <span aria-hidden>&rarr;</span>
+                    Send enquiry
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1f7a4d] text-white transition-transform duration-500 group-hover:translate-x-0.5">
+                      <WhatsAppIcon className="h-[18px] w-[18px]" />
                     </span>
                   </button>
                 </div>
@@ -256,6 +305,8 @@ export default function Contact() {
   );
 }
 
+const invalidCls = "border-[#b03a2e] focus:border-[#b03a2e]";
+
 const inputCls =
   "w-full border-b border-neutral-900/25 bg-transparent pt-6 pb-2.5 text-[17px] text-neutral-900 outline-none transition-colors focus:border-neutral-900";
 
@@ -263,17 +314,24 @@ const inputCls =
 function Field({
   label,
   id,
+  error = "",
   className = "",
   children,
 }: {
   label: string;
   id: string;
+  error?: string;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className={`relative mb-6 ${className}`}>
       {children}
+      {error && (
+        <p id={`${id}-error`} className="mt-2 text-[13px] leading-snug text-[#b03a2e]">
+          {error}
+        </p>
+      )}
       <label
         htmlFor={id}
         className="pointer-events-none absolute top-0 left-0 text-[11px] font-medium tracking-[0.18em] text-neutral-600 uppercase"
