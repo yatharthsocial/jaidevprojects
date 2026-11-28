@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Brand from "@/components/Brand";
 import { APPROVALS, DIRECTIONS_URL, NAV, SITE, digits, whatsappLink } from "@/lib/site";
 
@@ -91,9 +92,27 @@ export default function Footer() {
           </p>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 pb-10 text-xs text-neutral-500">
+        {/* Three columns so the credit sits in the true centre of the bar. */}
+        <div className="mt-6 grid items-center gap-3 pb-10 text-xs text-neutral-500 sm:grid-cols-[1fr_auto_1fr] sm:gap-4">
           <p>&copy; 2026 {SITE.developer}. All rights reserved.</p>
-          <a href="#" className="transition-colors hover:text-neutral-900">
+          <a
+            href="https://www.yatharthsocial.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Managed by Yatharth (opens in a new tab)"
+            className="group inline-flex items-center gap-1.5 justify-self-start transition-colors hover:text-neutral-900 sm:justify-self-center"
+          >
+            Managed by
+            <Image
+              src="/brand/yatharth-logo.png"
+              alt="Yatharth"
+              width={600}
+              height={155}
+              sizes="64px"
+              className="h-4 w-auto opacity-60 transition-opacity group-hover:opacity-100"
+            />
+          </a>
+          <a href="#" className="transition-colors hover:text-neutral-900 sm:justify-self-end">
             Back to top &uarr;
           </a>
         </div>
